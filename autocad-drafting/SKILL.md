@@ -148,6 +148,35 @@ acad = win32com.client.GetActiveObject('AutoCAD.Application')  # 꺼져 있으�
   `VARIANT(VT_ARRAY|VT_DISPATCH, (poly,))` + `Evaluate()`. 카운터보어는 계단형 폐합
   폴리라인 하나로 내부 루프를 만든다.
 
+## 3D 모델에서 2D 도면 이관 (Fusion 360 → AutoCAD)
+
+정투상 뷰를 손으로 다시 그리지 말 것 — 모델 형상을 그대로 뽑아 옮긴다.
+
+1. Fusion에서 기준평면(XY/XZ/YZ)에 스케치를 만들고 대상 body를 투상 → DXF 저장
+
+```python
+sk = root.sketches.add(root.xYConstructionPlane)
+for b in bodies:
+    sk.project(b)          # 외형 부품만. 내부 기구까지 넣으면 뭉갠다
+sk.saveAsDXF(path)
+```
+
+2. DXF를 파싱해 좌표변환 후 AutoCAD COM으로 재작도(LWPOLYLINE+bulge / CIRCLE / ARC).
+3. 제3각법 배치 변환: `FRONT (x, -y)` / `TOP (x, y+ΔY)` / `RIGHT (y+ΔX, -x)`.
+
+**함정 (전부 실전에서 겪음)**
+
+- **Fusion 도면 API(`adsk.drawing`)는 PDF만 내보낸다** — DWG/DXF 직수출 없음. 그래서 위 경로를 쓴다.
+- ⚠**`sketch.project()`는 edge만 투상한다 — 곡면 실루엣은 빠진다.** 굽은 관·구면의 정점은
+  모서리가 없어 누락된다(실제로 굽은 Ø10 손잡이 정점 5mm가 사라짐).
+  → **투상 결과의 extents를 모델 bounding box와 반드시 대조**하고, 빠진 실루엣은 호로 보완할 것.
+- **은선 처리(HLR)가 없다** — 모든 edge가 실선으로 나온다. 내부 기구는 빼고 외형만 투상하고,
+  뺀 것은 NOTE에 "내부 상세는 3D 모델을 따른다"로 명시한다.
+- 좌표계를 미러링하는 뷰(FRONT·RIGHT)는 **bulge 부호를 뒤집어야**(det = -1) 원호 방향이 맞는다.
+- DXF 단위는 문서 단위를 따른다 — 스케일을 가정하지 말고 extents를 실제 치수와 대조해 확인할 것.
+- xref 조립체(f3z)는 로컬 임포트가 막힌다("local file containing external references")
+  → `DataFolder.uploadFile()`로 클라우드 업로드가 유일한 경로.
+
 ## 검증 (필수)
 
 1. 전체 1장 + **구역별 확대 캡처로 치수 문자를 실제로 읽어** 원본 수치와 대조.
